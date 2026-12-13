@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Lean meter</title>
+<style>
+:root{--bg:#0f1216;--card:#181c22;--line:#262c35;--ink:#f2f4f7;--mut:#8b95a3;--live:#ffb800;--max:#ff4d2e;--ok:#3ccf8e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+body{padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:48px;padding:0 16px;font-weight:600;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--live);outline-offset:2px}
+button.primary{background:var(--live);color:#14110a;border-color:var(--live)}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+header h1{font-size:18px;margin:0 auto 0 0;letter-spacing:.01em}
+.chip{font-size:13px;color:var(--mut);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:3px 10px;white-space:nowrap}
+.chip.on{color:var(--ink);border-color:#35503f}.chip.on::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:1px}
+.chip.warn{color:#ffd27a;border-color:#5a4a20}
+</style>
+<header>
+  <h1>Lean meter</h1>
+  <span class="chip" id="cMotion">Motion</span>
+  <span class="chip" id="cGps">GPS</span>
+  <span class="chip" id="cCal">Not calibrated</span>
+</header>
+
+<style>
+main{display:grid;gap:12px}
+.gauge{position:relative}
+.gauge svg{display:block;width:100%;height:auto;max-height:46vh}
+.readout{display:flex;align-items:baseline;justify-content:center;gap:10px;margin-top:-6px}
+.big{font-size:clamp(64px,22vw,120px);font-weight:800;line-height:1;letter-spacing:-.03em}
+.side{font-size:22px;font-weight:700;color:var(--mut);width:3.2em}
+.side.l{text-align:right}
+.speed{text-align:center;color:var(--mut);font-size:15px;margin-top:2px}
+.maxes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.mx{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 14px}
+.mx small{display:block;color:var(--mut);font-size:13px}
+.mx b{display:block;font-size:clamp(34px,11vw,52px);line-height:1.05;color:var(--max)}
+.mx span{font-size:13px;color:var(--mut)}
+.trace{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px 10px}
+.trace small{color:var(--mut);font-size:13px}
+.trace canvas{display:block;width:100%;height:110px}
+.ctl{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}
+@media (orientation:landscape) and (max-height:540px){
+  main{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start}
+  .gauge svg{max-height:58vh}.trace canvas{height:80px}
+}
+</style>
+<main>
+  <section class="gauge" aria-label="Lean gauge">
+    <svg id="g" viewBox="0 0 400 250" role="img" aria-label="Bike lean gauge">
+      <path id="arc" fill="none" stroke="#2b323c" stroke-width="10" stroke-linecap="round"/>
+      <path id="wedge" fill="rgba(255,184,0,.22)" stroke="var(--live)" stroke-width="3"/>
+      <g id="ticks"></g>
+      <g id="mkL"><path d="M0 -10 L7 2 L-7 2Z" fill="var(--max)"/></g>
+      <g id="mkR"><path d="M0 -10 L7 2 L-7 2Z" fill="var(--max)"/></g>
+      <g id="bike">
+        <rect x="192" y="146" width="16" height="88" rx="8" fill="#3a424e" stroke="#59636f" stroke-width="2"/>
+        <rect x="196" y="132" width="8" height="20" fill="#59636f"/>
+        <path d="M184 136 h32 l-4 -8 h-24z" fill="#59636f"/>
+        <path d="M150 104 h100" stroke="#c9d1db" stroke-width="5" stroke-linecap="round"/>
+        <path d="M181 132 q-3 -32 4 -52 h30 q7 20 4 52z" fill="#e7ecf2"/>
+        <path d="M186 86 l-34 18 M214 86 l34 18" stroke="#e7ecf2" stroke-width="9" stroke-linecap="round"/>
+        <circle cx="200" cy="64" r="15" fill="#e7ecf2"/>
+        <path d="M184 60 a16 16 0 0 1 32 0 v4 h-32z" fill="var(--live)"/>
+      </g>
+      <circle cx="200" cy="234" r="4" fill="var(--mut)"/>
+    </svg>
+    <div class="readout num"><span class="side l" id="sideL"></span><span class="big" id="lean">0°</span><span class="side" id="sideR"></span></div>
+    <div class="speed num" id="speed">Tap Start, then ride</div>
+  </section>
+
+  <section style="display:grid;gap:12px">
+    <div class="maxes num">
+      <div class="mx"><small>Max left</small><b id="maxL">–</b><span id="bestL">Best ever –</span></div>
+      <div class="mx"><small>Max right</small><b id="maxR">–</b><span id="bestR">Best ever –</span></div>
+    </div>
+    <div class="trace"><small>Last 60 seconds · up is right lean</small><canvas id="tr"></canvas></div>
+    <div class="ctl">
+      <button class="primary" id="bStart">Start</button>
+      <button id="bReset">Reset</button>
+      <button id="bCal">Calibrate</button>
+    </div>
+    <p id="msg" role="status" style="margin:0;color:#ffd27a;font-size:15px"></p>
+  </section>
+</main>
+
+<style>
+.more{margin-top:14px;display:grid;gap:10px}
+details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:4px 14px}
+summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.row label{flex:1}.row small{display:block;color:var(--mut);font-size:13px}
+.row input[type=number],.row select{width:6.5em;min-height:44px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:0 10px;font-size:16px}
+.row input[type=checkbox]{width:26px;height:26px;accent-color:var(--live)}
+details p,details li{color:#c4ccd6;font-size:15px}
+details ol,details ul{padding-left:20px}
+</style>
+<div class="more">
+  <details>
+    <summary>Settings</summary>
+    <div class="row"><label for="sMin">Count max above<small>km/h by GPS; stops a leaned bike at the café counting</small></label><input id="sMin" type="number" min="0" max="60" step="1" inputmode="numeric"></div>
+    <div class="row"><label for="sHold">Hold time<small>a lean only counts if held this long (filters bumps)</small></label>
+      <select id="sHold"><option value="0.15">0.15 s</option><option value="0.3">0.3 s</option><option value="0.5">0.5 s</option><option value="1">1 s</option></select></div>
+    <div class="row"><label for="sGps">Use GPS speed<small>needed for accurate long corners</small></label><input id="sGps" type="checkbox"></div>
+    <div class="row"><label for="sFlip">Swap left / right<small>if leaning left shows R</small></label><input id="sFlip" type="checkbox"></div>
+    <div class="row"><label>Best ever<small>stored on this phone</small></label><button id="bBest">Clear</button></div>
+  </details>
+  <details>
+    <summary>How it works</summary>
+    <p>The <b>gyroscope</b> measures how fast the phone rolls, and adding that up gives the lean, immune to cornering forces but slowly drifting. The <b>accelerometer</b> knows where “down” is, but in a corner the centripetal force tilts apparent gravity by exactly your lean, so on its own it reads ~0° mid-corner. The app trusts the gyro moment to moment and gently corrects drift with the accelerometer plus <i>atan(speed × turn rate ÷ g)</i>, using GPS speed.</p>
+    <ul>
+      <li>Calibrate after mounting the phone, and again if you knock the mount. Hold the bars straight while rocking.</li>
+      <li>Keep the screen on. Browsers stop sensors when the phone locks.</li>
+      <li>Max only counts a lean held for the hold time, above the speed you set.</li>
+      <li>The mount turns with the bars, so very slow tight turns read a little off. At riding speed the bars barely move.</li>
+    </ul>
+  </details>
+</div>
+
+<style>
+#cal{position:fixed;inset:0;background:rgba(8,10,13,.94);display:none;align-items:center;justify-content:center;padding:20px;z-index:9}
+#cal.open{display:flex}
+.box{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;max-width:440px;width:100%;display:grid;gap:14px}
+.box h2{margin:0;font-size:22px}
+.box p{margin:0;color:#c4ccd6}
+.bar{height:10px;background:var(--bg);border-radius:9px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--live)}
+.live{font-size:56px;font-weight:800;text-align:center}
+.btns{display:flex;gap:8px;flex-wrap:wrap}.btns button{flex:1}
+</style>
+<div id="cal" role="dialog" aria-modal="true" aria-labelledby="calH">
+  <div class="box">
+    <div style="color:var(--mut);font-size:13px" id="calStep">Step 1 of 3</div>
+    <h2 id="calH">Calibrate</h2>
+    <p id="calP"></p>
+    <div class="bar" id="calBarW"><i id="calBar"></i></div>
+    <div class="live num" id="calLive" hidden></div>
+    <div class="btns" id="calBtns"></div>
+  </div>
+</div>
+
+<script>
+// Lean angle sensor fusion core — no DOM, testable in Node.
+const LeanCore = (() => {
+  const D = 180 / Math.PI, G = 9.81;
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+  const norm = a => Math.hypot(a[0], a[1], a[2]);
+  const unit = a => scale(a, 1 / (norm(a) || 1));
+  const perp = (v, n) => sub(v, scale(n, dot(v, n))); // drop the n component (n is unit)
+  const lp = (prev, x, dt, tau) => add(prev, scale(sub(x, prev), dt / (dt + tau)));
+
+  // rotationRate arrives as [alpha, beta, gamma]. Spec: alpha=z, beta=x, gamma=y.
+  // Some older browsers mapped them as x,y,z, so calibration tests both.
+  const MAPS = {
+    spec: r => [r[1], r[2], r[0]],
+    alt: r => [r[0], r[1], r[2]],
+  };
+
+  const signedAngle = (from, to, axis) => Math.atan2(dot(axis, cross(from, to)), dot(from, to)) * D;
+
+  function principal(vs) {
+    const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (const w of vs) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[i][j] += w[i] * w[j];
+    const mul = v => [dot(C[0], v), dot(C[1], v), dot(C[2], v)];
+    let v = unit([0.6, 0.5, 0.62]);
+    for (let n = 0; n < 80; n++) v = unit(mul(v));
+    return v;
+  }
+
+  // Phone portrait on the bars: top (+y) and back (-z) point roughly forward.
+  const hint = u0 => perp([0, 1, -1], u0);
+  function guessForward(u0) {
+    let c = hint(u0);
+    if (norm(c) < 0.3) c = perp([1, 0, 0], u0);
+    return unit(c);
+  }
+  function orient(f, u0) {
+    const c = hint(u0);
+    return norm(c) > 0.3 && dot(f, c) < 0 ? scale(f, -1) : f;
+  }
+
+  // Accelerometer lean: rotation of the phone about the forward axis, right lean positive.
+  // Works whether the browser reports gravity as +up or -up (both vectors flip together).
+  const accLean = (cal, a) => -signedAngle(cal.u0, perp(a, cal.f), cal.f);
+
+  /**
+   * still: samples with the bike upright and motionless. rock: samples while rocking it side to side.
+   * Each sample: { t: seconds, a: [x,y,z] accel incl. gravity, r: [alpha,beta,gamma] | null }
+   */
+  function calibrate(still, rock) {
+    const mean = arr => scale(arr.reduce(add, [0, 0, 0]), 1 / arr.length);
+    const aMean = mean(still.map(s => s.a));
+    const u0 = unit(aMean);
+    const hasGyro = still.length > 0 && still.every(s => s.r);
+    const cal = {
+      u0, f: guessForward(u0), k: 1, map: 'spec', gravity: norm(aMean),
+      bias: hasGyro ? mean(still.map(s => s.r)) : [0, 0, 0], hasGyro, ok: false, msg: '',
+    };
+    if (!hasGyro) { cal.msg = 'No gyroscope found: turns will read low.'; return cal; }
+    if (!rock || rock.length < 30) { cal.msg = 'Rock step skipped: using a default axis.'; return cal; }
+
+    let best = null;
+    for (const name of Object.keys(MAPS)) {
+      const ws = rock.map(s => MAPS[name](sub(s.r, cal.bias)));
+      const v = principal(ws);
+      const fp = perp(v, u0);
+      const horiz = norm(fp);
+      const f = orient(unit(fp), u0);
+      let alp = rock[0].a, th = 0, thl = 0;
+      const P = [], T = [];
+      for (let i = 0; i < rock.length; i++) {
+        const dt = i ? Math.min(0.1, rock[i].t - rock[i - 1].t) : 0;
+        alp = lp(alp, rock[i].a, dt, 0.04);
+        th += dot(ws[i], f) * dt;
+        thl += (th - thl) * dt / (dt + 0.04);
+        P.push(accLean({ u0, f }, alp));
+        T.push(thl);
+      }
+      const mp = P.reduce((s, x) => s + x, 0) / P.length, mt = T.reduce((s, x) => s + x, 0) / T.length;
+      let spt = 0, stt = 0, spp = 0;
+      for (let i = 0; i < P.length; i++) {
+        const p = P[i] - mp, q = T[i] - mt;
+        spt += p * q; stt += q * q; spp += p * p;
+      }
+      const k = stt ? spt / stt : 0;
+      let res = 0;
+      for (let i = 0; i < P.length; i++) res += ((P[i] - mp) - k * (T[i] - mt)) ** 2;
+      const r2 = spp ? 1 - res / spp : 0;
+      const amp = Math.sqrt(spp / P.length);
+      const score = r2 * horiz;
+      if (!best || score > best.score) best = { name, f, k, r2, amp, horiz, score };
+    }
+    if (best.amp < 3) { cal.msg = 'Rocking too small: rock it about 15° each way.'; return cal; }
+    if (best.r2 < 0.6) { cal.msg = 'Rocking signal unclear: keep the bars straight and try again.'; return cal; }
+
+    // Gyro units: deg/s per spec, rad/s on some old browsers; handedness may differ too.
+    const cands = [1, -1, D, -D].filter(c => Math.sign(c) === Math.sign(best.k));
+    const near = cands.reduce((a, b) =>
+      Math.abs(Math.log(Math.abs(best.k / a))) < Math.abs(Math.log(Math.abs(best.k / b))) ? a : b);
+    const k = Math.abs(Math.log(Math.abs(best.k / near))) < Math.log(1.5) ? near : best.k;
+    Object.assign(cal, { f: best.f, k, map: best.name, ok: true, fit: best.r2,
+      msg: `Gyro locked (fit ${(best.r2 * 100).toFixed(0)}%).` });
+    return cal;
+  }
+
+  /**
+   * Complementary filter.
+   *  - Fast part: integrate the gyro's roll rate (immune to cornering forces).
+   *  - Slow correction: accelerometer lean + atan(v·yawRate/g).
+   *    In a steady turn the accelerometer alone reads ~0° because centripetal force
+   *    tilts "apparent gravity" by exactly the lean angle; the kinematic term adds it back.
+   *  - Without GPS speed, the correction only runs while going straight.
+   */
+  class Fuser {
+    constructor(cal, opt = {}) {
+      this.cal = cal;
+      this.opt = Object.assign({ tau: 0.8 }, opt);
+      this.reset();
+    }
+    reset() {
+      this.t = null; this.alp = null; this.wp = [0, 0, 0];
+      this.phi = 0; this.disp = 0; this.yaw = 0; this.kin = 0; this.acc = 0; this.trust = false;
+      this.bias = this.cal.bias.slice();
+    }
+    step(t, a, r, v) {
+      const c = this.cal;
+      if (this.t === null) {
+        this.t = t; this.alp = a.slice();
+        this.phi = this.disp = this.acc = accLean(c, a);
+        return this;
+      }
+      let dt = t - this.t;
+      this.t = t;
+      if (!(dt > 0)) return this;
+      if (dt > 0.2) dt = 0.2;
+      this.alp = lp(this.alp, a, dt, 0.04);
+      const accL = accLean(c, this.alp);
+      this.acc = accL;
+      const gMag = norm(this.alp);
+
+      if (!r || !c.hasGyro) {
+        this.phi += (accL - this.phi) * dt / (dt + 0.3);
+        this.trust = true; this.kin = 0;
+      } else {
+        const w = MAPS[c.map](sub(r, this.bias));
+        const roll = c.k * dot(w, c.f);
+        this.wp = lp(this.wp, perp(w, c.f), dt, 0.15);
+        this.yaw = Math.abs(c.k) * norm(this.wp); // deg/s about the vertical (+ a bit of pitch)
+        this.phi += roll * dt;
+        const kin = v != null ? Math.atan((v * this.yaw) / D / G) * D : 0;
+        this.kin = kin;
+        const sgn = this.phi > 0 ? 1 : this.phi < 0 ? -1 : 0;
+        const ref = accL + sgn * kin;
+        const expect = c.gravity / Math.max(0.3, Math.cos(this.phi / D));
+        const magOk = Math.abs(gMag - expect) < 2.5;
+        this.trust = magOk && (v != null || this.yaw < 8);
+        if (this.trust) this.phi += (ref - this.phi) * dt / (dt + this.opt.tau);
+        // Slowly re-learn gyro bias while parked
+        if ((v == null || v < 0.3) && Math.abs(gMag - c.gravity) < 0.3 && Math.abs(c.k) * norm(w) < 1.5)
+          this.bias = add(this.bias, scale(sub(r, this.bias), dt / (dt + 15)));
+      }
+      this.disp += (this.phi - this.disp) * dt / (dt + 0.05);
+      return this;
+    }
+  }
+
+  /** Max lean that was held for at least `hold` seconds — kills spikes from bumps. */
+  class MaxTracker {
+    constructor(hold = 0.3, limit = 65) { this.hold = hold; this.limit = limit; this.buf = []; this.L = 0; this.R = 0; }
+    reset() { this.buf = []; this.L = 0; this.R = 0; }
+    push(t, lean, count) {
+      const b = this.buf;
+      b.push([t, lean]);
+      while (b.length && t - b[0][0] > this.hold) b.shift();
+      if (!count || b.length < 2 || t - b[0][0] < this.hold * 0.8) return false;
+      let minR = Infinity, minL = Infinity;
+      for (const [, x] of b) { if (x < minR) minR = x; if (-x < minL) minL = -x; }
+      let changed = false;
+      if (minR > 0 && minR < this.limit && minR > this.R) { this.R = minR; changed = true; }
+      if (minL > 0 && minL < this.limit && minL > this.L) { this.L = minL; changed = true; }
+      return changed;
+    }
+  }
+
+  return { calibrate, Fuser, MaxTracker, accLean, D, G };
+})();
+if (typeof module !== 'undefined') module.exports = LeanCore;
+
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const KEY = 'leanmeter.v1';
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+let S = Object.assign({ minSpeed: 8, hold: 0.3, gps: true, flip: false, cal: null, best: { L: 0, R: 0 } }, load());
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+
+let running = false, fuser = S.cal ? new LeanCore.Fuser(S.cal) : null;
+let tracker = new LeanCore.MaxTracker(S.hold);
+let collect = null, calOpen = false, evCount = 0, hz = 0, lastCount = 0;
+let gps = { v: null, t: 0, acc: null, last: null, err: '' }, watchId = null, wakeLock = null;
+const trace = [];
+let saveTimer = null;
+
+const now = () => performance.now() / 1000;
+const gpsSpeed = t => (S.gps && gps.v != null && t - gps.t < 4) ? gps.v : null;
+const msg = s => { $('msg').textContent = s || ''; };
+
+function onMotion(e) {
+  const g = e.accelerationIncludingGravity;
+  if (!g || g.x == null) return;
+  const t = now(), a = [g.x, g.y, g.z], rr = e.rotationRate;
+  const r = rr && rr.alpha != null ? [rr.alpha, rr.beta, rr.gamma] : null;
+  evCount++;
+  if (collect) collect.arr.push({ t, a, r });
+  if (!fuser) return;
+  const v = gpsSpeed(t);
+  fuser.step(t, a, r, v);
+  const lean = fuser.disp * (S.flip ? -1 : 1);
+  const count = !collect && !calOpen && (v == null || v * 3.6 >= S.minSpeed);
+  if (tracker.push(t, lean, count)) bestUpdate();
+  if (!trace.length || t - trace[trace.length - 1][0] > 0.05) trace.push([t, lean]);
+  while (trace.length && t - trace[0][0] > 60) trace.shift();
+}
+
+function bestUpdate() {
+  S.best.L = Math.max(S.best.L, tracker.L);
+  S.best.R = Math.max(S.best.R, tracker.R);
+  if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; persist(); }, 1000);
+}
+
+const hav = (p, c) => {
+  const R = 6371000, r = Math.PI / 180;
+  const dLa = (c.latitude - p.lat) * r, dLo = (c.longitude - p.lon) * r;
+  const x = Math.sin(dLa / 2) ** 2 + Math.cos(p.lat * r) * Math.cos(c.latitude * r) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+};
+function onPos(p) {
+  const c = p.coords;
+  let v = (c.speed != null && !isNaN(c.speed)) ? c.speed : null;
+  if (v == null && gps.last && c.accuracy < 30) {
+    const dt = (p.timestamp - gps.last.ts) / 1000;
+    if (dt > 0.5) v = hav(gps.last, c) / dt;
+  }
+  gps.last = { lat: c.latitude, lon: c.longitude, ts: p.timestamp };
+  gps.acc = c.accuracy; gps.err = '';
+  if (v != null) { gps.v = Math.max(0, v); gps.t = now(); }
+}
+function onGpsErr(e) { gps.err = e.code === 1 ? 'denied' : 'searching'; }
+function gpsOn() {
+  if (watchId != null || !S.gps || !navigator.geolocation) return;
+  watchId = navigator.geolocation.watchPosition(onPos, onGpsErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+}
+function gpsOff() { if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; gps.v = null; }
+
+async function wake() {
+  try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') wake(); });
+
+async function start() {
+  if (running) return true;
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      const res = await DeviceMotionEvent.requestPermission();
+      if (res !== 'granted') { msg('Motion access was denied. Allow motion sensors for this site (iPhone: close the tab, reopen and tap Allow; Chrome: site settings › Motion sensors), then reload.'); return false; }
+    }
+  } catch (err) { msg('Could not get motion access: ' + err.message); return false; }
+  if (!window.isSecureContext) msg('This page must be opened over https:// or the browser hides the sensors.');
+  window.addEventListener('devicemotion', onMotion);
+  running = true;
+  gpsOn(); wake();
+  $('bStart').textContent = 'Stop';
+  setTimeout(() => { if (running && !evCount) msg('No motion data yet. Open this page on your phone in Safari or Chrome, over https.'); }, 2000);
+  return true;
+}
+function stop() {
+  window.removeEventListener('devicemotion', onMotion);
+  running = false; gpsOff();
+  try { wakeLock && wakeLock.release(); } catch {}
+  wakeLock = null;
+  $('bStart').textContent = 'Start';
+}
+
+$('bStart').onclick = async () => {
+  if (running) { stop(); return; }
+  if (await start()) { msg(''); if (!S.cal) openCal(); else if (fuser) fuser.reset(); }
+};
+$('bReset').onclick = () => { tracker.reset(); };
+$('bCal').onclick = async () => { if (await start()) openCal(); };
+
+// ---------- calibration ----------
+let stillData = null;
+function collectFor(secs) {
+  return new Promise(res => {
+    collect = { arr: [], t0: now() };
+    const tick = () => {
+      const p = (now() - collect.t0) / secs;
+      $('calBar').style.width = Math.min(100, p * 100) + '%';
+      if (p >= 1) { const arr = collect.arr; collect = null; res(arr); } else requestAnimationFrame(tick);
+    };
+    tick();
+  });
+}
+function calView(step, h, p, btns, live) {
+  $('calStep').textContent = `Step ${step} of 3`;
+  $('calH').textContent = h; $('calP').textContent = p;
+  $('calLive').hidden = !live; $('calBarW').hidden = !!live;
+  const box = $('calBtns'); box.innerHTML = '';
+  for (const [label, fn, primary] of btns) {
+    const b = document.createElement('button'); b.textContent = label;
+    if (primary) b.className = 'primary';
+    b.onclick = fn; box.appendChild(b);
+  }
+  box.querySelector('button')?.focus();
+}
+function openCal() {
+  calOpen = true; $('cal').classList.add('open'); $('calBar').style.width = '0';
+  calView(1, 'Hold the bike upright', 'Phone in the mount, bike vertical, bars straight. Keep it completely still for 2 seconds.',
+    [['Cancel', closeCal], ['Hold still · 2 s', stepStill, true]]);
+}
+async function stepStill() {
+  $('calBtns').innerHTML = '';
+  const arr = await collectFor(2);
+  if (arr.length < 15) {
+    calView(1, 'No sensor data', 'The phone isn’t sending motion data. Open the page on your phone, over https, and allow motion access.', [['Close', closeCal, true]]);
+    return;
+  }
+  stillData = arr; $('calBar').style.width = '0';
+  calView(2, 'Now rock it side to side', 'Bars straight. Rock the bike about 15° left and right, smoothly, 4–5 times. This finds the lean axis and checks the gyro.',
+    [['Skip', () => finishCal(null)], ['Start rocking · 6 s', stepRock, true]]);
+}
+async function stepRock() {
+  $('calBtns').innerHTML = '';
+  finishCal(await collectFor(6));
+}
+function finishCal(rock) {
+  const cal = LeanCore.calibrate(stillData, rock);
+  S.cal = cal; persist();
+  fuser = new LeanCore.Fuser(cal); tracker.reset();
+  calView(3, cal.ok ? 'Check left and right' : 'Almost there', `${cal.msg} Lean the bike to your left: the number should say L. If it says R, tap Swap.`,
+    [['Redo', openCal], ['Swap', () => { S.flip = !S.flip; $('sFlip').checked = S.flip; persist(); }], ['Done', closeCal, true]], true);
+}
+function closeCal() { calOpen = false; collect = null; $('cal').classList.remove('open'); trace.length = 0; }
+
+// ---------- settings ----------
+$('sMin').value = S.minSpeed; $('sHold').value = String(S.hold); $('sGps').checked = S.gps; $('sFlip').checked = S.flip;
+$('sMin').onchange = e => { S.minSpeed = Math.max(0, +e.target.value || 0); persist(); };
+$('sHold').onchange = e => { S.hold = +e.target.value; tracker.hold = S.hold; persist(); };
+$('sGps').onchange = e => { S.gps = e.target.checked; persist(); if (running) S.gps ? gpsOn() : gpsOff(); };
+$('sFlip').onchange = e => { S.flip = e.target.checked; persist(); tracker.reset(); };
+$('bBest').onclick = () => { S.best = { L: 0, R: 0 }; persist(); };
+
+// ---------- gauge ----------
+const PX = 200, PY = 234, RAD = 186;
+const pt = (deg, r = RAD) => [PX + r * Math.sin(deg * Math.PI / 180), PY - r * Math.cos(deg * Math.PI / 180)];
+{
+  const [x0, y0] = pt(-60), [x1, y1] = pt(60);
+  $('arc').setAttribute('d', `M${x0} ${y0} A${RAD} ${RAD} 0 0 1 ${x1} ${y1}`);
+  let h = '';
+  for (let d = -60; d <= 60; d += 10) {
+    const [a, b] = pt(d, RAD - 12), [c, e] = pt(d, RAD + 4);
+    h += `<line x1="${a}" y1="${b}" x2="${c}" y2="${e}" stroke="${d ? '#4a5462' : '#8b95a3'}" stroke-width="${d % 30 ? 2 : 3}"/>`;
+    if (d % 20 === 0 && d) { const [tx, ty] = pt(d, RAD - 28); h += `<text x="${tx}" y="${ty + 5}" fill="#8b95a3" font-size="15" text-anchor="middle">${Math.abs(d)}</text>`; }
+  }
+  $('ticks').innerHTML = h;
+}
+const marker = (el, deg) => {
+  if (!deg) { el.setAttribute('visibility', 'hidden'); return; }
+  const [x, y] = pt(Math.max(-62, Math.min(62, deg)), RAD + 14);
+  el.setAttribute('visibility', 'visible');
+  el.setAttribute('transform', `translate(${x} ${y}) rotate(${deg + 180})`);
+};
+
+const cv = $('tr'), ctx = cv.getContext('2d');
+let cw = 0, ch = 0;
+const ro = new ResizeObserver(() => {
+  const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  cw = r.width; ch = r.height; cv.width = cw * dpr; cv.height = ch * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+});
+ro.observe(cv);
+function drawTrace() {
+  if (!cw) return;
+  ctx.clearRect(0, 0, cw, ch);
+  const y = v => ch / 2 - (v / 50) * (ch / 2 - 4);
+  ctx.lineWidth = 1;
+  for (const v of [-40, -20, 0, 20, 40]) {
+    ctx.strokeStyle = v ? '#232932' : '#3a424e';
+    ctx.beginPath(); ctx.moveTo(0, y(v)); ctx.lineTo(cw, y(v)); ctx.stroke();
+  }
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = '#ff4d2e';
+  for (const v of [tracker.R, -tracker.L]) if (v) { ctx.beginPath(); ctx.moveTo(0, y(v)); ctx.lineTo(cw, y(v)); ctx.stroke(); }
+  ctx.setLineDash([]);
+  if (trace.length < 2) return;
+  const tEnd = trace[trace.length - 1][0];
+  ctx.strokeStyle = '#ffb800'; ctx.lineWidth = 2; ctx.beginPath();
+  trace.forEach(([t, v], i) => { const x = cw - (tEnd - t) / 60 * cw; i ? ctx.lineTo(x, y(v)) : ctx.moveTo(x, y(v)); });
+  ctx.stroke();
+}
+
+const fmt = v => v ? v.toFixed(1) + '°' : '–';
+setInterval(() => { hz = evCount - lastCount; lastCount = evCount; }, 1000);
+function chip(id, text, cls) { const el = $(id); el.textContent = text; el.className = 'chip ' + (cls || ''); }
+
+function render() {
+  const lean = fuser ? fuser.disp * (S.flip ? -1 : 1) : 0;
+  const c = Math.max(-60, Math.min(60, lean));
+  $('bike').setAttribute('transform', `rotate(${c} ${PX} ${PY})`);
+  if (Math.abs(c) > 0.5) {
+    const [x0, y0] = pt(0, RAD - 6), [x1, y1] = pt(c, RAD - 6);
+    $('wedge').setAttribute('d', `M${PX} ${PY} L${x0} ${y0} A${RAD - 6} ${RAD - 6} 0 0 ${c > 0 ? 1 : 0} ${x1} ${y1}Z`);
+  } else $('wedge').setAttribute('d', '');
+  const a = Math.round(Math.abs(lean));
+  $('lean').textContent = a + '°';
+  $('sideL').textContent = a && lean < 0 ? 'L' : '';
+  $('sideR').textContent = a && lean > 0 ? 'R' : '';
+  if (calOpen && !$('calLive').hidden) $('calLive').textContent = a ? `${a}° ${lean < 0 ? 'L' : 'R'}` : '0°';
+  marker($('mkL'), -tracker.L); marker($('mkR'), tracker.R);
+  $('maxL').textContent = fmt(tracker.L); $('maxR').textContent = fmt(tracker.R);
+  $('bestL').textContent = 'Best ever ' + fmt(S.best.L); $('bestR').textContent = 'Best ever ' + fmt(S.best.R);
+
+  const v = gpsSpeed(now());
+  if (running) {
+    const kmh = v != null ? (v * 3.6).toFixed(0) + ' km/h' : (S.gps ? 'no GPS speed yet' : 'GPS off');
+    const counting = v == null || v * 3.6 >= S.minSpeed;
+    $('speed').textContent = `${kmh} · ${counting ? 'counting max' : 'below ' + S.minSpeed + ' km/h, not counting'}`;
+  }
+  chip('cMotion', running ? (hz ? `Motion ${hz} Hz` : 'Motion waiting') : 'Motion', running && hz ? 'on' : '');
+  chip('cGps', !S.gps ? 'GPS off' : gps.err === 'denied' ? 'GPS denied' : v != null ? `GPS ±${Math.round(gps.acc || 0)} m` : 'GPS', v != null ? 'on' : gps.err ? 'warn' : '');
+  chip('cCal', !S.cal ? 'Not calibrated' : S.cal.ok ? 'Calibrated' : 'Calibrated (basic)', !S.cal ? 'warn' : S.cal.ok ? 'on' : 'warn');
+  drawTrace();
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+if (!S.cal) $('speed').textContent = 'Tap Start to calibrate, then ride';
+}
+</script>
+</body>
+</html>
