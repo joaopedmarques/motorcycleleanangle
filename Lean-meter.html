@@ -117,7 +117,7 @@ details ol,details ul{padding-left:20px}
 <div class="more">
   <details>
     <summary>Settings</summary>
-    <div class="row"><label for="sMin">Count max above<small>km/h by GPS; stops a leaned bike at the café counting</small></label><input id="sMin" type="number" min="0" max="60" step="1" inputmode="numeric"></div>
+    <div class="row"><label for="sMin">Count max above<small>km/h by GPS; with GPS off, max counts at any speed</small></label><input id="sMin" type="number" min="0" max="60" step="1" inputmode="numeric"></div>
     <div class="row"><label for="sHold">Hold time<small>a lean only counts if held this long (filters bumps)</small></label>
       <select id="sHold"><option value="0.15">0.15 s</option><option value="0.3">0.3 s</option><option value="0.5">0.5 s</option><option value="1">1 s</option></select></div>
     <div class="row"><label for="sGps">Use GPS speed<small>needed for accurate long corners</small></label><input id="sGps" type="checkbox"></div>
@@ -419,6 +419,8 @@ const trace = [];
 let saveTimer = null;
 
 const now = () => performance.now() / 1000;
+// With GPS on, max only counts with a fresh GPS speed above the limit (no fix = not counting).
+const counts = v => !S.gps || (v != null && v * 3.6 >= S.minSpeed);
 const gpsSpeed = t => (S.gps && gps.v != null && t - gps.t < 4) ? gps.v : null;
 const msg = s => { $('msg').textContent = s || ''; };
 
@@ -433,7 +435,7 @@ function onMotion(e) {
   const v = gpsSpeed(t);
   fuser.step(t, a, r, v, v != null ? gps.t : null);
   const lean = fuser.disp * (S.flip ? -1 : 1);
-  const count = !collect && !calOpen && (v == null || v * 3.6 >= S.minSpeed);
+  const count = !collect && !calOpen && counts(v);
   if (tracker.push(t, lean, count)) bestUpdate();
   const gx = Math.sign(lean) * gOf(lean), gy = fuser.longD;
   gT.long.push(t, gy, count); gT.tot.push(t, Math.hypot(gx, gy), count);
@@ -672,9 +674,9 @@ function render() {
   if (running) {
     const kmh = v != null ? (v * 3.6).toFixed(0) + ' km/h' : '';
     const g = !S.gps ? 'GPS off' : gps.err === 'denied' ? '<i>GPS denied</i>' : v != null ? `<b>GPS</b> ±${Math.round(gps.acc || 0)} m` : '<i>GPS searching</i>';
-    const counting = v == null || v * 3.6 >= S.minSpeed;
+    const counting = counts(v);
     const cal = !S.cal ? '<i>not calibrated</i>' : '';
-    $('stat').innerHTML = [kmh, g, hz ? `<b>${hz} Hz</b>` : '<i>no motion data</i>', counting ? '' : `<i>under ${S.minSpeed} km/h</i>`, cal].filter(Boolean).join(' · ');
+    $('stat').innerHTML = [kmh, g, hz ? `<b>${hz} Hz</b>` : '<i>no motion data</i>', counting ? '' : v == null ? '<i>no GPS speed, not counting</i>' : `<i>under ${S.minSpeed} km/h, not counting</i>`, cal].filter(Boolean).join(' · ');
   }
   $('gNow').textContent = gOf(lean).toFixed(2) + ' g';
   $('gMaxL').textContent = tracker.L ? fmtG(gOf(tracker.L)) : '– g';
